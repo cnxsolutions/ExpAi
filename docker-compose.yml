@@ -1,0 +1,44 @@
+version: "3.9"
+
+services:
+  # NOTE: PostgreSQL is now managed by Supabase (cloud).
+  # For local dev only (optional — use Supabase local or Docker):
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: livrai
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: livrai_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/migrations/supabase_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend:/app
+
+volumes:
+  pgdata:
+
+# -----------------------------------------------
+# Production: remove 'db' service entirely.
+# Set DATABASE_URL to Supabase direct connection string.
+# Supabase handles: PostgreSQL, Auth, Storage, RLS.
+# -----------------------------------------------
