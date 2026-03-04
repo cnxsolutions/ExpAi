@@ -35,7 +35,7 @@ def _get_sb():
 @router.post("/scan", status_code=201)
 async def scan_bordereau(
     file: UploadFile = File(...),
-    current_user: CurrentUser = Depends(require_role("admin")),
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     """Upload a bordereau image → OCR pipeline → auto-assign to matching tournée."""
     image_bytes = await file.read()
@@ -116,7 +116,7 @@ def get_colis(
 def update_notes(
     colis_id: str,
     body: dict,
-    current_user: CurrentUser = Depends(require_role("admin")),
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     """Update instructions and time window after scan (post-scan manual notes)."""
     sb = _get_sb()

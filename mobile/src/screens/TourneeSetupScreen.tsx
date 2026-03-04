@@ -16,18 +16,11 @@ interface Props {
 
 export default function TourneeSetupScreen({ onCreated, onCancel }: Props) {
     const [zoneName, setZoneName] = useState('');
-    const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
     const [maxColis, setMaxColis] = useState('50');
     const [cpInput, setCpInput] = useState('');
     const [acceptedCp, setAcceptedCp] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
 
-    // ── Date navigation (same arrow pattern as OptimizeScreen) ──────────────────
-    const addDay = (n: number) => {
-        const d = new Date(date + 'T00:00:00');
-        d.setDate(d.getDate() + n);
-        setDate(d.toISOString().split('T')[0]);
-    };
     const today = new Date().toISOString().split('T')[0];
 
     // ── CP tag management ───────────────────────────────────────────────────────
@@ -57,7 +50,7 @@ export default function TourneeSetupScreen({ onCreated, onCancel }: Props) {
         try {
             await setupTournee({
                 zone_name: zoneName.trim(),
-                date,
+                date: today, // Backend overrides this to the master template date
                 accepted_cp: acceptedCp,   // empty = accepts all
                 max_colis: parseInt(maxColis, 10),
             });
@@ -100,18 +93,12 @@ export default function TourneeSetupScreen({ onCreated, onCancel }: Props) {
                     />
                 </View>
 
-                {/* Date */}
+                {/* Auto-renew notice */}
                 <View style={styles.card}>
-                    <Text style={styles.label}>DATE DE LIVRAISON *</Text>
-                    <View style={styles.dateRow}>
-                        <TouchableOpacity onPress={() => addDay(-1)} disabled={date === today} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                            <Text style={[styles.dateArrow, date === today && { opacity: 0.3 }]}>‹</Text>
-                        </TouchableOpacity>
-                        <Text style={[Typography.h3, { flex: 1, textAlign: 'center', color: Colors.accentLight }]}>{date}</Text>
-                        <TouchableOpacity onPress={() => addDay(1)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                            <Text style={styles.dateArrow}>›</Text>
-                        </TouchableOpacity>
-                    </View>
+                    <Text style={styles.label}>RÉCURRENCE</Text>
+                    <Text style={Typography.bodySmall}>
+                        Cette zone est un modèle permanent. Elle sera automatiquement recréée chaque jour et sera disponible chaque matin.
+                    </Text>
                 </View>
 
                 {/* Max colis */}
@@ -187,7 +174,7 @@ export default function TourneeSetupScreen({ onCreated, onCancel }: Props) {
                         <Text style={[Typography.label, { color: Colors.accentLight, marginBottom: 4 }]}>APERÇU</Text>
                         <Text style={Typography.h3}>{zoneName.trim()}</Text>
                         <Text style={Typography.bodySmall}>
-                            {date} · max {maxColis} colis · {acceptedCp.length === 0 ? 'tous CP' : acceptedCp.join(', ')}
+                            Modèle récurrent · max {maxColis} colis · {acceptedCp.length === 0 ? 'tous CP' : acceptedCp.join(', ')}
                         </Text>
                     </View>
                 )}

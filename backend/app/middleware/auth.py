@@ -44,37 +44,61 @@ def _decode_supabase_token(token: str) -> dict:
 
 def get_current_user(token: str = Depends(oauth2_scheme)) -> CurrentUser:
     """
-    FastAPI dependency: validates the Supabase JWT via SDK → resolves to CurrentUser.
-    Uses sb.auth.get_user(token) — no SUPABASE_JWT_SECRET needed.
+    FastAPI dependency: validates the Supabase JWT → resolves to CurrentUser.
+    Strategy 1: Validate via Supabase SDK (most accurate).
+    Strategy 2: Decode JWT directly using service key for offline/timeout resilience.
     """
-    # 1. Validate token against Supabase Auth
+    supabase_uid = None
+
+    # 1a. Try Supabase SDK validation first
     try:
         sb_anon = create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY)
         auth_res = sb_anon.auth.get_user(token)
-        supabase_uid = auth_res.user.id if auth_res and auth_res.user else None
+        if auth_res and auth_res.user:
+            supabase_uid = auth_res.user.id
+            logger.debug(f"Auth via SDK: uid={supabase_uid}")
     except Exception as e:
-        logger.warning(f"Token validation failed: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        logger.warning(f"SDK auth failed, trying direct JWT decode: {e}")
+
+    # 1b. Fallback: decode JWT claims directly (no network call)
+    if not supabase_uid:
+        try:
+            from jose import jwt as jose_jwt, JWTError
+            # Supabase JWTs use the JWT secret from project settings
+            claims = jose_jwt.decode(
+                token,
+                settings.SUPABASE_JWT_SECRET,
+                algorithms=["HS256"],
+                audience="authenticated",
+                options={"verify_exp": True},
+            )
+            supabase_uid = claims.get("sub")
+            logger.debug(f"Auth via JWT decode: uid={supabase_uid}")
+        except Exception as e2:
+            logger.warning(f"JWT decode also failed: {e2}")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token invalide ou expiré",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
     if not supabase_uid:
-        raise HTTPException(status_code=401, detail="Invalid token payload")
+        raise HTTPException(status_code=401, detail="Impossible d'identifier l'utilisateur depuis le token")
 
-    # 2. Fetch user data from our users table
+    # 2. Fetch user data from our users table using service key (bypasses RLS)
     try:
-        sb = get_supabase_admin()
-        res = sb.table("users").select("id, tenant_id, email, role, nom").eq("id", str(supabase_uid)).maybe_single().execute()
+        sb_admin = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_KEY)
+        res = sb_admin.table("users").select("id, tenant_id, email, role, nom").eq("id", str(supabase_uid)).limit(1).execute()
+        logger.debug(f"users lookup result: data={res.data}")
     except Exception as e:
         logger.error(f"Error fetching user from Supabase: {e}")
         raise HTTPException(status_code=500, detail="Erreur serveur lors de la vérification du compte")
 
-    if not res.data:
+    if not res or not res.data:
+        logger.warning(f"User {supabase_uid} not found in users table")
         raise HTTPException(status_code=401, detail="Utilisateur non trouvé dans LivrAI")
 
-    u = res.data
+    u = res.data[0]
     return CurrentUser(
         id=UUID(u["id"]),
         tenant_id=UUID(u["tenant_id"]),

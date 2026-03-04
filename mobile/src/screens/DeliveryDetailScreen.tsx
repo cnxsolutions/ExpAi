@@ -13,6 +13,7 @@ import { Colors, Spacing, Radius, Typography } from '../theme';
 import Screen from '../components/Screen';
 import { getApiErrorMessage, markFailed } from '../services/api';
 import { DeliveryColisDetail } from '../types/api';
+import offlineService from '../services/offlineService';
 
 interface Props {
     colis: DeliveryColisDetail;
@@ -96,8 +97,20 @@ export default function DeliveryDetailScreen({ colis, onBack, onRefresh }: Props
             setFailureDetails('');
             Alert.alert('Échec signalé', 'Le colis a été marqué comme échoué.');
             onRefresh?.();
-        } catch (err) {
-            Alert.alert('Erreur', getApiErrorMessage(err, 'Impossible de signaler l\'echec.'));
+        } catch (err: any) {
+            if (!err?.response || err.message === 'Network Error') {
+                await offlineService.enqueue(`/api/colis/${colis.id}/fail`, 'PATCH', {
+                    reason: selectedReason,
+                    details: failureDetails || undefined
+                });
+                setFailureModalVisible(false);
+                setSelectedReason('');
+                setFailureDetails('');
+                Alert.alert('Hors ligne', 'Le colis a été marqué comme échoué localement. Il sera synchronisé dès le retour de la connexion.');
+                onRefresh?.();
+            } else {
+                Alert.alert('Erreur', getApiErrorMessage(err, 'Impossible de signaler l\'echec.'));
+            }
         } finally {
             setSubmittingFailure(false);
         }

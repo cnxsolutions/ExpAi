@@ -34,16 +34,21 @@ def setup_tournee(
     payload: TourneeSetup,
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    """Admin pre-configures a tournée zone before colis scanning starts."""
+    """Admin pre-configures a tournée zone template."""
     sb = _sb()
     res = sb.table("tournees").insert({
         "tenant_id": str(current_user.tenant_id),
         "zone_name": payload.zone_name,
-        "date": str(payload.date),
+        "date": "2099-12-31", # Master template date
         "accepted_cp": payload.accepted_cp,
         "max_colis": payload.max_colis,
         "statut": "draft",
     }).execute()
+    
+    # Immediately instantiate it for today
+    from app.services.auto_assign import ensure_daily_tournees
+    ensure_daily_tournees(str(current_user.tenant_id), str(DateType.today().isoformat()), sb)
+    
     return res.data[0] if res.data else {}
 
 
@@ -54,14 +59,19 @@ def list_tournees(
     date_filter: Optional[str] = None,
     current_user: CurrentUser = Depends(get_current_user),
 ):
-    """List all tournées for the day."""
+    """List all tournées for the day. Auto-generates from templates if none exist."""
     sb = _sb()
     filter_date = date_filter or DateType.today().isoformat()
+    
+    # Ensure daily tournées exist before fetching
+    if current_user.role == "admin":
+        from app.services.auto_assign import ensure_daily_tournees
+        ensure_daily_tournees(str(current_user.tenant_id), filter_date, sb)
 
     query = sb.table("tournees").select("*").eq("tenant_id", str(current_user.tenant_id)).eq("date", filter_date)
 
     if current_user.role == "livreur":
-        query = query.eq("livreur_id", str(current_user.id)).in_("statut", ["ready", "in_progress", "completed"])
+        query = query.eq("livreur_id", str(current_user.id)).in_("statut", ["draft", "optimized", "ready", "in_progress", "completed"])
 
     tournees_res = query.order("created_at").execute()
     tournees = tournees_res.data or []
@@ -104,6 +114,26 @@ def list_livreurs(current_user: CurrentUser = Depends(require_role("admin"))):
     sb = _sb()
     res = sb.table("users").select("id, nom, email").eq("tenant_id", str(current_user.tenant_id)).eq("role", "livreur").execute()
     return res.data or []
+
+
+@router.get("/templates")
+def list_templates(current_user: CurrentUser = Depends(require_role("admin"))):
+    """List master templates for UI management."""
+    sb = _sb()
+    res = sb.table("tournees").select("*").eq("tenant_id", str(current_user.tenant_id)).eq("date", "2099-12-31").execute()
+    return res.data or []
+
+
+@router.delete("/{tournee_id}")
+def delete_tournee(
+    tournee_id: str,
+    current_user: CurrentUser = Depends(require_role("admin"))
+):
+    """Delete a tournée (or template)."""
+    sb = _sb()
+    _get_tenant_tournee(tournee_id, current_user.tenant_id)
+    sb.table("tournees").delete().eq("id", tournee_id).execute()
+    return {"status": "deleted"}
 
 
 @router.get("/{tournee_id}")

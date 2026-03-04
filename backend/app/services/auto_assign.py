@@ -18,6 +18,30 @@ from typing import Optional
 from supabase import Client
 
 
+def ensure_daily_tournees(tenant_id: str, target_date: str, sb: Client) -> None:
+    """Clones missing master templates (2099-12-31) to target_date."""
+    templates = sb.table("tournees").select("*").eq("tenant_id", tenant_id).eq("date", "2099-12-31").execute()
+    if not templates.data:
+        return
+        
+    existing = sb.table("tournees").select("zone_name").eq("tenant_id", tenant_id).eq("date", target_date).execute()
+    existing_zones = {e.get("zone_name") for e in (existing.data or []) if e.get("zone_name")}
+        
+    for t in templates.data:
+        if t.get("zone_name") and t.get("zone_name") not in existing_zones:
+            try:
+                sb.table("tournees").insert({
+                    "tenant_id": tenant_id,
+                    "zone_name": t.get("zone_name"),
+                    "accepted_cp": t.get("accepted_cp"),
+                    "max_colis": t.get("max_colis"),
+                    "date": target_date,
+                    "statut": "draft"
+                }).execute()
+            except Exception:
+                pass
+
+
 def auto_assign(
     colis_id: str,
     colis_code_postal: str,
@@ -29,6 +53,7 @@ def auto_assign(
     Assigns it and returns the tournée dict, or None if no match.
     """
     today = date.today().isoformat()
+    ensure_daily_tournees(tenant_id, today, sb)
 
     # Find all 'draft' tournées for this tenant on today's date
     candidates_res = sb.table("tournees").select(

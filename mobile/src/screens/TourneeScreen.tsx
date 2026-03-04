@@ -49,7 +49,8 @@ export default function TourneeScreen({ tourneeId, onStopPress, onTourneeLoaded 
                 const active =
                     list.find((t: TourneeSummary) => t.statut === 'in_progress') ||
                     list.find((t: TourneeSummary) => t.statut === 'ready') ||
-                    list.find((t: TourneeSummary) => t.statut === 'optimized');
+                    list.find((t: TourneeSummary) => t.statut === 'optimized') ||
+                    list.find((t: TourneeSummary) => t.statut === 'draft');
                 if (!active) {
                     setTournee(null);
                     setLoading(false);
@@ -61,8 +62,15 @@ export default function TourneeScreen({ tourneeId, onStopPress, onTourneeLoaded 
             }
 
             setTournee(data);
-        } catch (e) {
-            setError(getApiErrorMessage(e, 'Impossible de charger la tournee. Verifiez votre connexion.'));
+        } catch (e: any) {
+            setTournee(prev => {
+                if (!prev) {
+                    setError(getApiErrorMessage(e, 'Impossible de charger la tournee. Verifiez votre connexion.'));
+                } else if (e?.response) {
+                    setError(getApiErrorMessage(e, 'Impossible de rafraîchir la tournee.'));
+                }
+                return prev;
+            });
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -90,10 +98,20 @@ export default function TourneeScreen({ tourneeId, onStopPress, onTourneeLoaded 
                         {
                             text: 'Continuer',
                             onPress: async () => {
-                                await markDelivered(selectedColis.id);
+                                try {
+                                    await markDelivered(selectedColis.id);
+                                } catch {
+                                    await offlineService.enqueue(`/api/colis/${selectedColis.id}/deliver`, 'PATCH');
+                                }
                                 setProofModalVisible(false);
+                                setTournee(prev => {
+                                    if (!prev) return prev;
+                                    return {
+                                        ...prev,
+                                        colis: prev.colis.map(c => c.id === selectedColis.id ? { ...c, statut: 'delivered' } : c)
+                                    };
+                                });
                                 setSelectedColis(null);
-                                fetchTournee();
                             },
                         },
                     ]
@@ -136,8 +154,14 @@ export default function TourneeScreen({ tourneeId, onStopPress, onTourneeLoaded 
                     // Mark as delivered
                     await markDelivered(selectedColis.id);
                     setProofModalVisible(false);
+                    setTournee(prev => {
+                        if (!prev) return prev;
+                        return {
+                            ...prev,
+                            colis: prev.colis.map(c => c.id === selectedColis?.id ? { ...c, statut: 'delivered' } : c)
+                        };
+                    });
                     setSelectedColis(null);
-                    fetchTournee();
                 } catch {
                     Alert.alert(
                         'Preuve non envoyée',
@@ -154,10 +178,20 @@ export default function TourneeScreen({ tourneeId, onStopPress, onTourneeLoaded 
                                         lng: proofLng,
                                         created_at: new Date().toISOString(),
                                     });
-                                    await markDelivered(selectedColis.id);
+                                    try {
+                                        await markDelivered(selectedColis.id);
+                                    } catch {
+                                        await offlineService.enqueue(`/api/colis/${selectedColis.id}/deliver`, 'PATCH');
+                                    }
                                     setProofModalVisible(false);
+                                    setTournee(prev => {
+                                        if (!prev) return prev;
+                                        return {
+                                            ...prev,
+                                            colis: prev.colis.map(c => c.id === selectedColis.id ? { ...c, statut: 'delivered' } : c)
+                                        };
+                                    });
                                     setSelectedColis(null);
-                                    fetchTournee();
                                 },
                             },
                         ]
